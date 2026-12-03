@@ -55,7 +55,7 @@ export interface ApplyDamageResult {
  * Extract raw soak components, keeping base soak and shield soak separate so
  * per-hit shield depletion can be simulated across a combo.
  */
-function getActorSoakComponents(system: any): SoakComponents {
+function computeSoakComponents(system: any): SoakComponents {
   const hasArmors: boolean =
     Array.isArray(system.armors) && system.armors.length > 0;
   const equippedArmor = hasArmors
@@ -86,6 +86,43 @@ function getActorSoakComponents(system: any): SoakComponents {
     magicalBase,
     shieldSoak: system.combat.emp ? 0 : rawShieldSoak,
     shieldHitsLeft: system.soak.shieldHitsLeft
+  };
+}
+
+/**
+ * Soak components for damage calculation. On a prepared actor this reads the
+ * values in `system.derived.soak`, which already include any Active Effects
+ * that target total soak; a plain data snapshot (e.g. the sheet's reactive
+ * copy) has no `derived`, so it falls back to computing from raw fields.
+ */
+function getActorSoakComponents(system: any): SoakComponents {
+  const raw = computeSoakComponents(system);
+  const derived = system.derived?.soak;
+  if (!derived) return raw;
+  return {
+    physicalBase: derived.physical,
+    magicalBase: derived.magical,
+    shieldSoak: derived.shield,
+    shieldHitsLeft: raw.shieldHitsLeft
+  };
+}
+
+/**
+ * The computed totals that live under `system.derived` (before any effects).
+ * Called from SystemActor.prepareDerivedData; Active Effects in the "final"
+ * phase then adjust these values.
+ */
+export function computeDerivedStats(system: any) {
+  const soak = computeSoakComponents(system);
+  const hpMax: number = system.resources?.hp?.max ?? 0;
+  return {
+    soak: {
+      physical: soak.physicalBase,
+      magical: soak.magicalBase,
+      shield: soak.shieldSoak
+    },
+    trance: { max: hpMax * 2 },
+    limitBreak: { max: hpMax * 4 }
   };
 }
 
@@ -210,12 +247,13 @@ export async function applyDamageToActor({
   const newHp = Math.max(min, oldHp - finalDamage);
 
   // ─── Gauge updates ───────────────────────────────────────────────────────
-  const tranceMax = max * 2;
-  const limitBreakMax = max * 4;
+  const tranceMax: number = system.derived?.trance?.max ?? max * 2;
+  const limitBreakMax: number = system.derived?.limitBreak?.max ?? max * 4;
   const mult: number = system.gauges.multiplier;
 
-  let newTrance: number = system.gauges.trance;
-  let newLimitBreak: number = system.gauges.limitBreak;
+  // A gauge can't be fuller than its max, which an effect may have lowered.
+  let newTrance: number = Math.min(system.gauges.trance, tranceMax);
+  let newLimitBreak: number = Math.min(system.gauges.limitBreak, limitBreakMax);
 
   if (finalDamage > 0 && system.gauges.hasTrance) {
     if (newHp > 0) {

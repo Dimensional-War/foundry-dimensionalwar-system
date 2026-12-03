@@ -14,6 +14,13 @@
           class="px-3 py-1.5 border border-gray-600 rounded text-gray-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
           v-model="reactiveActor.name"
         />
+        <input
+          type="text"
+          class="px-3 py-1 border border-gray-600 rounded text-gray-700 w-full text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          placeholder="Bot call name"
+          title="Call name — the identifier the bot uses to hook into this character (not a display name). Avoid spaces: the bot reads it as a command argument."
+          v-model="reactiveActor.system.callname"
+        />
         <select
           v-if="isGM"
           class="dw-actor-type"
@@ -53,6 +60,7 @@
       <CustomsTab v-else-if="activeTab === 'customs'" />
       <RollsTab v-else-if="activeTab === 'rolls'" />
       <FormsTab v-else-if="activeTab === 'forms'" />
+      <EffectsTab v-else-if="activeTab === 'effects'" />
     </div>
   </div>
 </template>
@@ -66,6 +74,7 @@ import StatisticsTab from "./StatisticsTab.vue";
 import CustomsTab from "./CustomsTab.vue";
 import RollsTab from "./RollsTab.vue";
 import FormsTab from "./FormsTab.vue";
+import EffectsTab from "./EffectsTab.vue";
 import { SystemActor } from "~/module/documents.ts";
 
 const actor = inject<SystemActor>("actor")!;
@@ -78,40 +87,16 @@ const activeTab = ref(
   (actor.getFlag("dimensionalwar", "activeTab") as string) ?? "status"
 );
 
-const tabs = computed(() => {
-  const type = actor.type as string;
-
-  // Enemy: Status, Rolls, Armor, Statistics, Forms (no Customs)
-  if (type === ActorType.Enemy) {
-    return [
-      { id: "status", label: "Status" },
-      { id: "rolls", label: "Rolls" },
-      { id: "armor", label: "Armor" },
-      { id: "statistics", label: "Statistics" },
-      { id: "forms", label: "Forms" }
-    ];
-  }
-
-  // PC and Ally: Status, Rolls, Armor, Statistics, Forms (Customs hidden for now)
-  if (type === ActorType.Pc || type === ActorType.Ally) {
-    return [
-      { id: "status", label: "Status" },
-      { id: "rolls", label: "Rolls" },
-      { id: "armor", label: "Armor" },
-      { id: "statistics", label: "Statistics" },
-      { id: "forms", label: "Forms" }
-    ];
-  }
-
-  // NPC and Boss: Status, Rolls, Armor, Statistics, Forms (no Customs)
-  return [
-    { id: "status", label: "Status" },
-    { id: "rolls", label: "Rolls" },
-    { id: "armor", label: "Armor" },
-    { id: "statistics", label: "Statistics" },
-    { id: "forms", label: "Forms" }
-  ];
-});
+// Every actor type currently shows the same tabs. (Customs is hidden for all
+// types for now; add { id: "customs", ... } here to bring it back.)
+const tabs = computed(() => [
+  { id: "status", label: "Status" },
+  { id: "rolls", label: "Rolls" },
+  { id: "armor", label: "Armor" },
+  { id: "statistics", label: "Statistics" },
+  { id: "forms", label: "Forms" },
+  { id: "effects", label: "Effects" }
+]);
 
 const isGM = computed(() => game.user?.isGM ?? false);
 

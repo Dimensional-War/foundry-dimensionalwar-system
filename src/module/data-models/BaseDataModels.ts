@@ -326,6 +326,9 @@ function defineSchemaForms() {
 }
 
 const actorSchema = () => ({
+  // The identifier the bot (mIRC/Kefka scripts) uses to hook into this
+  // character, e.g. in "!createpass <callname> ...". Not a display name.
+  callname: new StringField({ required: false, blank: true, initial: "" }),
   statistics: new SchemaField({
     health: defineSchemaStatistic([
       ["Improved HP", "+500 Max HP"],

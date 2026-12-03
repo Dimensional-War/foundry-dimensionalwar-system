@@ -6,6 +6,29 @@ const ActorSheetV2 = foundry.applications.sheets.ActorSheetV2;
 type SystemActor = Actor & { system: Record<string, unknown> };
 
 /**
+ * Plain, JSON-like copy of the actor's *prepared* system data — i.e. with
+ * Active Effects and derived values applied. (`system.toObject()` gives the
+ * stored source data, which is what the sheet edits; it doesn't include
+ * effects.) Skips private (`_`-prefixed) and parent references.
+ */
+function snapshotSystem(actor: Actor): Record<string, unknown> {
+  const copy = (value: any, depth = 0): any => {
+    if (value === null || typeof value !== "object") return value;
+    if (depth > 12) return undefined;
+    if (Array.isArray(value)) return value.map(v => copy(v, depth + 1));
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      if (key.startsWith("_") || key === "parent") continue;
+      const v = value[key];
+      if (typeof v === "function") continue;
+      out[key] = copy(v, depth + 1);
+    }
+    return out;
+  };
+  return copy(actor.system) ?? {};
+}
+
+/**
  * Base sheet class for the Dimensional War system.
  * Mounts a single Vue application into the sheet body and keeps a reactive
  * clone of actor.system in sync with Foundry's document model.
@@ -28,6 +51,21 @@ export abstract class DwBaseSheet extends ActorSheetV2 {
         _userId: string
       ) => void)
     | null = null;
+
+  /**
+   * Read-only snapshot of the actor's prepared data (Active Effects applied),
+   * provided to the tabs as "effectiveSystem". Tabs edit `reactiveSystem`
+   * (stored values) but should *display* and *calculate* from this.
+   */
+  #effectiveState: { system: any } | null = null;
+  #effectHooks: Array<[string, number]> = [];
+
+  /** Re-read the prepared data after an update or an effect change. */
+  #refreshEffective = () => {
+    if (this.#effectiveState) {
+      this.#effectiveState.system = snapshotSystem(this.actor);
+    }
+  };
 
   /** Expose the reactive actor for components that need the sheet ref. */
   get reactiveActor() {
@@ -59,6 +97,8 @@ export abstract class DwBaseSheet extends ActorSheetV2 {
       // Provide the real actor for calling methods, accessing collections, etc.
       app.provide("actor", this.actor);
       app.provide("sheet", this);
+      this.#effectiveState = reactive({ system: snapshotSystem(this.actor) });
+      app.provide("effectiveSystem", this.#effectiveState);
       app.mount(container);
       this.#vueApp = app;
 
@@ -216,6 +256,19 @@ export abstract class DwBaseSheet extends ActorSheetV2 {
         if (actor.id === this.actor.id) this.#syncReactiveActor();
       };
       Hooks.on("updateActor", this.#updateActorCallback);
+
+      // Keep the effective snapshot current: actor updates, effect changes on
+      // this actor, and combat/time (which expire timed effects).
+      const ours = (doc: any) => doc?.id === this.actor.id;
+      const effectOurs = (effect: any) => effect?.parent?.id === this.actor.id;
+      const on = (name: string, fn: (...args: any[]) => void) =>
+        this.#effectHooks.push([name, (Hooks as any).on(name, fn) as number]);
+      on("updateActor", (actor: any) => ours(actor) && this.#refreshEffective());
+      on("createActiveEffect", (e: any) => effectOurs(e) && this.#refreshEffective());
+      on("updateActiveEffect", (e: any) => effectOurs(e) && this.#refreshEffective());
+      on("deleteActiveEffect", (e: any) => effectOurs(e) && this.#refreshEffective());
+      on("updateCombat", () => this.#refreshEffective());
+      on("updateWorldTime", () => this.#refreshEffective());
     }
 
     return { main: container };
@@ -243,6 +296,9 @@ export abstract class DwBaseSheet extends ActorSheetV2 {
       this.#stopWatcher = null;
     }
     this.#ignoreUpdates = null;
+    for (const [name, id] of this.#effectHooks) (Hooks as any).off(name, id);
+    this.#effectHooks = [];
+    this.#effectiveState = null;
     if (this.#updateActorCallback !== null) {
       Hooks.off("updateActor", this.#updateActorCallback);
       this.#updateActorCallback = null;

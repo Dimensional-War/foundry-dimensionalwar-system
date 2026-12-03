@@ -268,6 +268,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDelete } from "~/module/utils/confirm-delete";
 import { inject, computed, ref } from "vue";
 import { rollPerceptionCheck } from "../../utils/token-hud";
 import type { SystemActor as SystemActorType } from "../../documents";
@@ -396,12 +397,7 @@ function addRoll() {
 async function removeRoll(idx: number) {
   const entry = system.rolls[idx];
   const label = entry?.reasonBase?.trim() || entry?.category || "this roll";
-  const confirmed = await foundry.applications.api.DialogV2.confirm({
-    content: `<p>Delete <strong>${label}</strong>?</p>`,
-    modal: true
-  });
-
-  if (!confirmed) return;
+  if (!(await confirmDelete(label))) return;
   system.rolls.splice(idx, 1);
 }
 </script>

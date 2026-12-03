@@ -598,3 +598,41 @@
 }
 
 /* End @layer components */
+
+/*
+ * Native <select> popups are painted by the browser and pick up Foundry's dark
+ * theme (dark popup background, but our dark-gray text => unreadable). Give the
+ * Effects tab's dropdowns an explicit light popup. Unlayered on purpose so it
+ * beats Foundry's layered styles.
+ */
+.dw-effects-tab select,
+.dw-effect-editor select {
+    color-scheme: light;
+    background-color: #fff;
+    color: #1f2937;
+}
+
+.dw-effects-tab select option,
+.dw-effect-editor select option,
+.dw-effects-tab select optgroup,
+.dw-effect-editor select optgroup {
+    background-color: #fff;
+    color: #1f2937;
+}
+
+.dw-effect-editor select optgroup {
+    font-weight: 700;
+}
+/* Token HUD "Custom Effects" palette (Effect Library) */
+#token-hud .palette[data-palette="libraryEffects"] {
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+#token-hud .palette[data-palette="libraryEffects"] .dw-palette-heading {
+    padding: 3px 3px 0;
+    font-size: var(--font-size-11, 11px);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    opacity: 0.6;
+}

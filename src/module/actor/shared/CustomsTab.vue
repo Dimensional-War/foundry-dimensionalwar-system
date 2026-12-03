@@ -86,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDelete } from "~/module/utils/confirm-delete";
 import { inject, computed } from "vue";
 import { SystemActor } from "~/module/documents";
 
@@ -132,7 +133,9 @@ function addCustom() {
   system.customs = newCustoms;
 }
 
-function removeCustom(index: number) {
+async function removeCustom(index: number) {
+  const label = customs.value[index]?.name?.trim() || "this custom ability";
+  if (!(await confirmDelete(label, undefined, "Remove"))) return;
   const newCustoms = customs.value.filter((_, i) => i !== index);
   system.customs = newCustoms;
 }

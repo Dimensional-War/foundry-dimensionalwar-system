@@ -1,5 +1,6 @@
 import { markRaw } from "vue";
 import { ActorType } from "./enums";
+import { computeDerivedStats } from "./utils/apply-damage";
 
 export class SystemActor<
   SubType extends Actor.SubType = ActorType
@@ -50,6 +51,28 @@ export class SystemActor<
     }
   }
 
+  /**
+   * Raises the `dimensionalwar.actorKO` hook the moment a character is KO'd:
+   * HP going from above 0 to 0 or below. This covers every way HP changes
+   * (damage, sheet edits, macros) and unlinked tokens, since their synthetic
+   * actors run _onUpdate too. It fires on every client; listeners that talk to
+   * the outside world (the Kefka sync module) must only act on one of them.
+   */
+  protected override _onUpdate(changed: any, options: any, userId: string): void {
+    super._onUpdate(changed, options, userId);
+    const hp = (this.system as any)?.resources?.hp?.value;
+    const previous = (this as any)._dwSeenHp;
+    (this as any)._dwSeenHp = hp;
+    if (
+      typeof previous === "number" &&
+      typeof hp === "number" &&
+      previous > 0 &&
+      hp <= 0
+    ) {
+      (Hooks as any).callAll("dimensionalwar.actorKO", this);
+    }
+  }
+
   override prepareDerivedData(): void {
     super.prepareDerivedData();
 
@@ -66,8 +89,26 @@ export class SystemActor<
     hp.min = -(hp.max * 3);
     hp.value = Math.clamp(hp.value, hp.min, hp.max);
 
+    // Seed the HP this client last saw (see _onUpdate); assigned dynamically
+    // for the same reason as _baseSpeeds (runs inside the Actor constructor).
+    if ((this as any)._dwSeenHp === undefined) (this as any)._dwSeenHp = hp.value;
+
     mp.min = 0;
     mp.value = Math.clamp(mp.value, mp.min, mp.max);
+
+    // Calculated totals that Active Effects can target. Effects in the "final"
+    // phase run right after this method, so they modify these computed values.
+    // (Not in the data schema: rebuilt from scratch on every prepare.)
+    (system as any).derived = computeDerivedStats(system);
+    // Remember pre-effect values so the Effects tab can show base → current.
+    (this as any)._baseDerived = {
+      "system.resources.hp.min": hp.min,
+      "system.derived.soak.physical": (system as any).derived.soak.physical,
+      "system.derived.soak.magical": (system as any).derived.soak.magical,
+      "system.derived.soak.shield": (system as any).derived.soak.shield,
+      "system.derived.trance.max": (system as any).derived.trance.max,
+      "system.derived.limitBreak.max": (system as any).derived.limitBreak.max
+    };
   }
 
   override prepareBaseData(): void {
@@ -85,6 +126,31 @@ export class SystemActor<
       burrowing: this.burrowingSpeed,
       flying: this.flyingSpeed
     };
+    // Remember the pre-effect speeds so the Effects tab can show base → current.
+    // NOTE: assigned dynamically (no class field / #private) because Foundry
+    // runs prepareBaseData from inside the Actor constructor, before field
+    // initializers would run (and useDefineForClassFields would reset them).
+    (this as any)._baseSpeeds = { ...system.speeds };
+  }
+
+  /**
+   * The value at `key` before any Active Effects were applied.
+   * `key` is a full actor path such as "system.statistics.strength.value".
+   * Speeds are computed in prepareBaseData (not stored), so they're special-cased.
+   */
+  getBaseValue(key: string): unknown {
+    const derivedBase = (this as any)._baseDerived;
+    if (derivedBase && key in derivedBase) return derivedBase[key];
+    if (key.startsWith("system.speeds.")) {
+      return (this as any)._baseSpeeds?.[key.slice("system.speeds.".length)];
+    }
+    if (key.startsWith("system.")) {
+      return foundry.utils.getProperty(
+        (this.system as any)._source ?? {},
+        key.slice("system.".length)
+      );
+    }
+    return foundry.utils.getProperty((this as any)._source ?? {}, key);
   }
 
   /**

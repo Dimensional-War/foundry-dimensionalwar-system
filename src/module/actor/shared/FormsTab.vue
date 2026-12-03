@@ -66,6 +66,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDelete } from "~/module/utils/confirm-delete";
 import { inject, computed } from "vue";
 import { SystemActor } from "~/module/documents.ts";
 import FormEntryEditor from "./FormEntryEditor.vue";
@@ -216,11 +217,7 @@ async function removeEntry(
 ) {
   const entry = (system[key] ?? [])[index];
   const label = entry?.name?.trim() || "this form";
-  const confirmed = await foundry.applications.api.DialogV2.confirm({
-    content: `<p>Delete <strong>${label}</strong>?</p>`,
-    modal: true
-  });
-  if (!confirmed) return;
+  if (!(await confirmDelete(label))) return;
 
   system[key] = (system[key] ?? []).filter((_, i) => i !== index);
 }

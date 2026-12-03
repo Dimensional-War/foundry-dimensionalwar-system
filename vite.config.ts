@@ -1,6 +1,6 @@
 import { resolve } from "path";
 import { readFileSync, writeFileSync } from "fs";
-import SystemData from "./system.json";
+import SystemData from "./system.json" with { type: "json" };
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
@@ -13,12 +13,12 @@ import zipPack from "vite-plugin-zip-pack";
 export default defineConfig(({ mode }) => ({
   // root: "src/", // Source location / esbuild root
   base: `/systems/${SystemData.id}/`, // Base module path that 30001 / served dev directory.
-  // publicDir: resolve(__dirname + "public"), // No public resources to copy.
+  // publicDir: resolve(import.meta.dirname, "public"), // No public resources to copy.
 
   resolve: {
     conditions: ["import", "browser"],
     alias: {
-      "@": resolve(__dirname, "src")
+      "@": resolve(import.meta.dirname, "src")
     },
     tsconfigPaths: true
   },
@@ -26,11 +26,16 @@ export default defineConfig(({ mode }) => ({
   css: {
     // Creates a standard configuration for PostCSS with autoprefixer & postcss-preset-env.
     // postcss: postcssConfig({ compress: s_COMPRESS, sourceMap: s_SOURCEMAPS })
-    devSourcemap: true,
     preprocessorOptions: {
       scss: {
         silenceDeprecations: ["import"]
       }
+    }
+  },
+
+  dev: {
+    sourcemap: {
+      css: true
     }
   },
 
@@ -99,7 +104,7 @@ export default defineConfig(({ mode }) => ({
     }
   },
   build: {
-    outDir: resolve(__dirname + "/dist"),
+    outDir: resolve(import.meta.dirname, "dist"),
     sourcemap: true,
     target: ["es2022"],
     manifest: false,
@@ -136,7 +141,10 @@ export default defineConfig(({ mode }) => ({
       name: "vite-plugin-system-json",
       closeBundle() {
         // Read the manifest to get hashed filenames
-        const manifestPath = resolve(__dirname, "dist/.vite/manifest.json");
+        const manifestPath = resolve(
+          import.meta.dirname,
+          "dist/.vite/manifest.json"
+        );
         let jsFile = "dimensionalwar.js";
         let cssFiles = ["styles/dimensionalwar.css"];
 
@@ -172,7 +180,7 @@ export default defineConfig(({ mode }) => ({
         systemJson.download = `https://download.fvtt-dev.dev/releases/download/v${SystemData.version}/system.zip`;
 
         // Write system.json
-        const outputPath = resolve(__dirname, "dist/system.json");
+        const outputPath = resolve(import.meta.dirname, "dist/system.json");
         writeFileSync(outputPath, JSON.stringify(systemJson, null, 2));
       }
     },

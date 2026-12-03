@@ -41,9 +41,9 @@
             >
               <span
                 class="text-white text-xs font-semibold px-2 whitespace-nowrap"
-                :title="`${system.resources.hp.value}/${system.resources.hp.max} (${hpPercent}%)`"
+                :title="`${effHp.value}/${effHp.max} (${hpPercent}%)`"
               >
-                {{ system.resources.hp.value }}/{{ system.resources.hp.max }} ({{
+                {{ effHp.value }}/{{ effHp.max }} ({{
                   hpPercent
                 }}%)
               </span>
@@ -272,8 +272,8 @@
           <button
             type="button"
             class="px-3 py-1.5 border border-blue-600 rounded bg-blue-600 text-white hover:bg-blue-700 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-blue-600"
-            :disabled="system.gauges.trance < tranceMax"
-            :title="system.gauges.trance < tranceMax ? 'Trance gauge is not full' : 'Spend the full trance gauge'"
+            :disabled="tranceNow < tranceMax"
+            :title="tranceNow < tranceMax ? 'Trance gauge is not full' : 'Spend the full trance gauge'"
             @click="activateTrance"
           >
             Activate
@@ -395,9 +395,9 @@
             >
               <span
                 class="inline-block mx-auto px-2 text-white text-xs font-semibold"
-                :title="`${system.resources.mp.value}/${system.resources.mp.max} (${mpPercent}%)`"
+                :title="`${effMp.value}/${effMp.max} (${mpPercent}%)`"
               >
-                {{ system.resources.mp.value }}/{{ system.resources.mp.max }} ({{
+                {{ effMp.value }}/{{ effMp.max }} ({{
                   mpPercent
                 }}%)
               </span>
@@ -481,6 +481,7 @@ import {
 } from "../../utils/elements";
 import { SystemActor } from "~/module/documents";
 import { doRoll } from "~/module/rolling/dice-utils";
+import { calcActorSoak } from "~/module/utils/apply-damage";
 import { BaseData } from "~/module/types/base-data";
 import {
   activateTransformation,
@@ -520,6 +521,12 @@ const currentBraceType = computed(
 const system = inject<BaseData.DwSystem>("reactiveSystem")!;
 const actor = inject<SystemActor>("actor")!;
 const sheet = inject<DwBaseSheet>("sheet")!;
+// `system` above holds the STORED values this sheet edits. Active Effects only
+// change the prepared data, so anything displayed or calculated here reads
+// from `effective` (a snapshot of the prepared data) instead.
+const effective = inject<{ system: any }>("effectiveSystem")!;
+const effHp = computed(() => effective.system.resources.hp);
+const effMp = computed(() => effective.system.resources.mp);
 
 // ─── Local transient state ─────────────────────────────────────────────────
 const mpMod = ref("");
@@ -579,9 +586,9 @@ const formButtons = computed<FormButton[]>(() => {
   const activeAlternateFormId = system.formState?.activeAlternateFormId;
 
   const transformationMpCost = Math.ceil(
-    (system.resources?.mp?.max ?? 0) * 0.05
+    (effMp.value?.max ?? 0) * 0.05
   );
-  const currentMp = Number(system.resources?.mp?.value) || 0;
+  const currentMp = Number(effMp.value?.value) || 0;
   // Both transforming and reverting charge the same MP cost, so gate on it either way.
   const cannotAffordMp =
     transformationMpCost > 0 && currentMp < transformationMpCost;
@@ -641,13 +648,13 @@ const visibleRolls = computed(() => {
 
 // ─── Computed ──────────────────────────────────────────────────────────────
 const hpPercent = computed(() => {
-  const { value, max } = system.resources.hp;
+  const { value, max } = effHp.value;
   if (!max) return 0;
   return Math.round((value / max) * 100 * 100) / 100;
 });
 
 const mpPercent = computed(() => {
-  const { value, max } = system.resources.mp;
+  const { value, max } = effMp.value;
   if (!max) return 0;
   return Math.round((value / max) * 100 * 100) / 100;
 });
@@ -689,55 +696,40 @@ const maxShieldHits = computed(() => {
   return equippedArmor.value?.shieldHitsMax ?? 0;
 });
 
-const totalPhysical = computed(() => {
-  const basePhysical =
-    system.soak.resolveOfAges && !equippedArmor.value
-      ? system.soak.physicalBase * 2
-      : system.soak.physicalBase;
-  let total = basePhysical + armoredPhysical.value;
-  if (
-    !system.combat.emp &&
-    system.soak.shieldHitsLeft > 0 &&
-    currentShieldSoak.value > 0
-  ) {
-    total += currentShieldSoak.value;
-  }
-  return total;
-});
-const totalMagical = computed(() => {
-  const baseMagical =
-    system.soak.resolveOfAges && !equippedArmor.value
-      ? system.soak.magicalBase * 2
-      : system.soak.magicalBase;
-  let total = baseMagical + armoredMagical.value;
-  if (
-    !system.combat.emp &&
-    system.soak.shieldHitsLeft > 0 &&
-    currentShieldSoak.value > 0
-  ) {
-    total += currentShieldSoak.value;
-  }
-  return total;
-});
+// Total soak from the prepared data, so Active Effects on soak count. Uses the
+// same calculation as damage application (calcActorSoak), shield included.
+const totalPhysical = computed(() => calcActorSoak(effective.system).physical);
+const totalMagical = computed(() => calcActorSoak(effective.system).magical);
 
 /** Max trance = max_hp * 2  */
-const tranceMax = computed(() => system.resources.hp.max * 2);
+const tranceMax = computed(
+  () => effective.system.derived?.trance?.max ?? effHp.value.max * 2
+);
+// A gauge can't be fuller than its maximum. An effect can shrink the maximum
+// (it scales with max HP) below the stored value, so read the gauges through
+// these instead of straight from `system.gauges`.
+const tranceNow = computed(() => Math.min(system.gauges.trance, tranceMax.value));
 const trancePct = computed(() => {
   if (!tranceMax.value) return 0;
-  return Math.round((system.gauges.trance / tranceMax.value) * 100);
+  return Math.min(100, Math.round((tranceNow.value / tranceMax.value) * 100));
 });
 
 /** Max limit break = max_hp * 4 */
-const limitBreakMax = computed(() => system.resources.hp.max * 4);
-const limitBreakBarSize = computed(() => system.resources.hp.max);
+const limitBreakMax = computed(
+  () => effective.system.derived?.limitBreak?.max ?? effHp.value.max * 4
+);
+const limitBreakBarSize = computed(() => effHp.value.max);
+const limitBreakNow = computed(() =>
+  Math.min(system.gauges.limitBreak, limitBreakMax.value)
+);
 const limitBreakFullBars = computed(() =>
-  Math.floor(system.gauges.limitBreak / limitBreakBarSize.value)
+  Math.floor(limitBreakNow.value / limitBreakBarSize.value)
 );
 const limitBreakPct = computed(() => {
   if (!limitBreakBarSize.value) return 0;
   // When all 4 bars are full, show 100% instead of 0%
   if (limitBreakFullBars.value >= 4) return 100;
-  const remainder = system.gauges.limitBreak % limitBreakBarSize.value;
+  const remainder = limitBreakNow.value % limitBreakBarSize.value;
   return Math.round((remainder / limitBreakBarSize.value) * 100);
 });
 
@@ -879,26 +871,21 @@ function setSystemValue(path: string, value: unknown) {
 
 // ─── Actions ───────────────────────────────────────────────────────────────
 async function dealDamage(type: "physical" | "magical") {
-  const { value: cur, max } = system.resources.hp;
-  const {
-    physicalBase: pSoak,
-    magicalBase: mSoak,
-    shieldHitsLeft
-  } = system.soak;
-  // Apply Resolve of Ages doubling when no armor is equipped
-  const roaActive = system.soak.resolveOfAges && !equippedArmor.value;
-  const effectivePSoak = roaActive ? pSoak * 2 : pSoak;
-  const effectiveMSoak = roaActive ? mSoak * 2 : mSoak;
-  // Calculate total soak including shield (if available)
-  let totalPSoak = effectivePSoak + armoredPhysical.value;
-  let totalMSoak = effectiveMSoak + armoredMagical.value;
+  const { value: cur, max } = effHp.value;
+  const { shieldHitsLeft } = system.soak;
+  // Base soak totals (base + armor + Resolve of Ages, plus any Active Effects)
+  // come from the prepared data; the shield is added on top while it lasts.
+  const derivedSoak = effective.system.derived.soak;
+  let totalPSoak: number = derivedSoak.physical;
+  let totalMSoak: number = derivedSoak.magical;
+  const shieldSoakNow: number = derivedSoak.shield;
   let newShieldHits = shieldHitsLeft;
   let shieldUsed = false;
 
   // Add shield to soak if available and not EMP'd
-  if (!system.combat.emp && shieldHitsLeft > 0 && currentShieldSoak.value > 0) {
-    totalPSoak += currentShieldSoak.value;
-    totalMSoak += currentShieldSoak.value;
+  if (!system.combat.emp && shieldHitsLeft > 0 && shieldSoakNow > 0) {
+    totalPSoak += shieldSoakNow;
+    totalMSoak += shieldSoakNow;
     shieldUsed = true;
   }
 
@@ -946,11 +933,11 @@ async function dealDamage(type: "physical" | "magical") {
   dmg = Math.floor(dmg);
 
   const oldHp = cur;
-  const newHp = Math.max(system.resources.hp.min, cur - dmg);
+  const newHp = Math.max(effHp.value.min, cur - dmg);
 
   // Gauge update (trance/limitbreak)
-  let newTrance = system.gauges.trance;
-  let newLimitBreak = system.gauges.limitBreak;
+  let newTrance = tranceNow.value;
+  let newLimitBreak = limitBreakNow.value;
   const mult = system.gauges.multiplier;
 
   if (dmg > 0 && system.gauges.hasTrance) {
@@ -1027,7 +1014,7 @@ async function dealDamage(type: "physical" | "magical") {
 }
 
 async function dealHealing() {
-  const { value: cur, max } = system.resources.hp;
+  const { value: cur, max } = effHp.value;
   const heal = parseDmgValue(system.combat.damage, cur, max);
   if (heal <= 0) return;
   const newHp = Math.min(max, cur + heal);
@@ -1113,7 +1100,7 @@ async function resetDamageState() {
 async function activateTrance() {
   // Activating uses 100% trance
   const full = tranceMax.value;
-  if (system.gauges.trance < full) {
+  if (tranceNow.value < full) {
     ui.notifications?.warn("Trance gauge is not full.");
     return;
   }
@@ -1144,7 +1131,7 @@ async function spendLimitBreak() {
 
   // Spend full bars (numBars × bar size)
   const amountToSpend = numBars * limitBreakBarSize.value;
-  const newVal = Math.max(0, system.gauges.limitBreak - amountToSpend);
+  const newVal = Math.max(0, limitBreakNow.value - amountToSpend);
   system.gauges.limitBreak = newVal;
   spendLbAmount.value = 0;
   await sheet.saveSystem({ "gauges.limitBreak": newVal });
@@ -1161,7 +1148,7 @@ async function modifyGauge() {
 
   if (system.gauges.hasTrance) {
     const newVal = isRelative
-      ? Math.max(0, Math.min(tranceMax.value, system.gauges.trance + amount))
+      ? Math.max(0, Math.min(tranceMax.value, tranceNow.value + amount))
       : Math.max(0, Math.min(tranceMax.value, amount));
     system.gauges.trance = newVal;
     updates["gauges.trance"] = newVal;
@@ -1170,7 +1157,7 @@ async function modifyGauge() {
     const newVal = isRelative
       ? Math.max(
         0,
-        Math.min(limitBreakMax.value, system.gauges.limitBreak + amount)
+        Math.min(limitBreakMax.value, limitBreakNow.value + amount)
       )
       : Math.max(0, Math.min(limitBreakMax.value, amount));
     system.gauges.limitBreak = newVal;
@@ -1182,7 +1169,7 @@ async function modifyGauge() {
 
 async function modifyMp(sign: 1 | -1) {
   const raw = mpMod.value;
-  const { value: cur, max, min } = system.resources.mp;
+  const { value: cur, max, min } = effMp.value;
   let delta: number;
   if (raw && raw.trim() !== "") {
     delta = sign * parseDmgValue(raw, cur, max);

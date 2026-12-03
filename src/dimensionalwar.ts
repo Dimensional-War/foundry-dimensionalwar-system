@@ -44,6 +44,17 @@ import type {
 } from "./module/utils/apply-damage";
 import { showAggregateRollDialog } from "./module/utils/aggregate-rolls";
 import { initializeQuickRollHUD } from "./module/utils/quick-roll-hud";
+import {
+  registerEffectLibrarySettings,
+  applyEffectByCallname,
+  koByCallname
+} from "./module/effects/effect-library";
+import { EffectLibraryMenu } from "./module/effects/effect-library-menu";
+import { registerPercentChangeType } from "./module/effects/effect-config";
+import {
+  injectEffectsPalette,
+  onApplyLibraryEffect
+} from "./module/effects/effects-hud";
 
 const initHandler = () => {
   CONFIG.debug.rollParsing = false; // Enable debug logging for roll parsing
@@ -137,6 +148,20 @@ const initHandler = () => {
     type: Boolean,
     default: false
   });
+
+  // "Increase/Decrease by %" effect changes.
+  registerPercentChangeType();
+
+  // Effect Library: world setting + GM-only management menu.
+  registerEffectLibrarySettings();
+  (game.settings as any).registerMenu("dimensionalwar", "effectLibraryMenu", {
+    name: "Effect Library",
+    label: "Open Effect Library",
+    hint: "Define reusable effects (buffs, debuffs, conditions) that can be applied to any actor from its Effects tab or the token HUD.",
+    icon: "fas fa-book",
+    type: EffectLibraryMenu,
+    restricted: true
+  });
 };
 
 // ─── Custom Token HUD: Add Perception Palette ──────────────────────────────────
@@ -155,7 +180,8 @@ class DwTokenHUD extends foundry.applications.hud.TokenHUD {
     {
       actions: {
         perception: DwTokenHUD.#onSelectPerception,
-        quickRolls: DwTokenHUD.#onQuickRolls
+        quickRolls: DwTokenHUD.#onQuickRolls,
+        applyLibraryEffect: DwTokenHUD.#onApplyLibraryEffect
       }
     },
     { inplace: false }
@@ -311,6 +337,17 @@ class DwTokenHUD extends foundry.applications.hud.TokenHUD {
   }
 
   /**
+   * Apply / remove an Effect Library effect from the HUD's Custom Effects palette
+   */
+  static async #onApplyLibraryEffect(
+    this: DwTokenHUD,
+    _event: PointerEvent,
+    target: HTMLElement
+  ): Promise<void> {
+    await onApplyLibraryEffect(this, target);
+  }
+
+  /**
    * Handle quick rolls button click
    * @param {PointerEvent} event
    * @param {HTMLElement} target
@@ -430,6 +467,12 @@ Hooks.on("renderTokenHUD", (_hud: any, html: HTMLElement, data: any) => {
     paletteContainer.appendChild(palette);
     html.appendChild(paletteContainer);
   }
+});
+
+// ─── Token HUD: Inject Custom Effects (Effect Library) ───────────────────────
+
+Hooks.on("renderTokenHUD", (hud: any, html: HTMLElement) => {
+  injectEffectsPalette(hud, html);
 });
 
 // ─── Chat Message: Display Physical Dice Formula & Result Labels ────────────────
@@ -1095,6 +1138,16 @@ Hooks.once("ready", () => {
     /** Directly apply damage to an actor without a dialog. */
     applyDamageToActor,
     /** Show aggregate roll dialog for all selected tokens. */
-    showAggregateRolls: showAggregateRollDialog
+    showAggregateRolls: showAggregateRollDialog,
+    /**
+     * Apply/remove/toggle an Effect Library effect on the character(s) whose
+     * call name matches. Used by the IRC bot via the Kefka sync module.
+     */
+    applyEffectByCallname,
+    /**
+     * A character was KO'd: remove its "Remove effect on KO" effects.
+     * Used by the IRC bot (`!ko`) via the Kefka sync module.
+     */
+    koByCallname
   };
 });

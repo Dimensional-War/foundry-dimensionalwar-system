@@ -32,6 +32,8 @@ export declare namespace BaseData {
     mpCost: number;
   }
   interface ActorUniversal {
+    /** The identifier the bot (mIRC/Kefka scripts) uses to hook into this character. Not a display name. */
+    callname: string;
     statistics: {
       health: Statistic;
       awareness: Statistic;

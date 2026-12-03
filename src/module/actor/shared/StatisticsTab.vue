@@ -13,6 +13,11 @@
             @input="clampHP"
             min="0"
           />
+          <div
+            v-if="effNote('resources.hp.max')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('resources.hp.max') }}</div>
         </div>
         <div class="basis-1/2">
           <label class="block mb-1 font-medium">Current HP</label>
@@ -30,6 +35,11 @@
             v-model.number="system.resources.mp.max"
             min="0"
           />
+          <div
+            v-if="effNote('resources.mp.max')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('resources.mp.max') }}</div>
         </div>
         <div class="basis-1/2">
           <label class="block mb-1 font-medium">Current MP</label>
@@ -55,6 +65,11 @@
             v-model.number="system.soak.physicalBase"
             min="0"
           />
+          <div
+            v-if="effNote('soak.physicalBase')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('soak.physicalBase') }}</div>
         </div>
         <div class="basis-1/2">
           <label class="block mb-1 font-medium">Magical Soak</label>
@@ -64,6 +79,11 @@
             v-model.number="system.soak.magicalBase"
             min="0"
           />
+          <div
+            v-if="effNote('soak.magicalBase')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('soak.magicalBase') }}</div>
         </div>
       </div>
       <div class="flex items-center gap-2 mt-2">
@@ -332,6 +352,11 @@
               class="px-3 py-1.5 border border-gray-600 rounded text-gray-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               v-model.number="system.bonuses.senses.sight"
             />
+          <div
+            v-if="effNote('bonuses.senses.sight')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('bonuses.senses.sight') }}</div>
           </div>
           <div class="basis-1/4">
             <label class="block mb-1 font-medium">Hearing Bonus</label>
@@ -340,6 +365,11 @@
               class="px-3 py-1.5 border border-gray-600 rounded text-gray-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               v-model.number="system.bonuses.senses.hearing"
             />
+          <div
+            v-if="effNote('bonuses.senses.hearing')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('bonuses.senses.hearing') }}</div>
           </div>
           <div class="basis-1/4">
             <label class="block mb-1 font-medium">Smell Bonus</label>
@@ -348,6 +378,11 @@
               class="px-3 py-1.5 border border-gray-600 rounded text-gray-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               v-model.number="system.bonuses.senses.smell"
             />
+          <div
+            v-if="effNote('bonuses.senses.smell')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('bonuses.senses.smell') }}</div>
           </div>
           <div class="basis-1/4">
             <label class="block mb-1 font-medium">Taste Bonus</label>
@@ -356,6 +391,11 @@
               class="px-3 py-1.5 border border-gray-600 rounded text-gray-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               v-model.number="system.bonuses.senses.taste"
             />
+          <div
+            v-if="effNote('bonuses.senses.taste')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('bonuses.senses.taste') }}</div>
           </div>
           <div class="basis-1/4">
             <label class="block mb-1 font-medium">Touch Bonus</label>
@@ -364,6 +404,11 @@
               class="px-3 py-1.5 border border-gray-600 rounded text-gray-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               v-model.number="system.bonuses.senses.touch"
             />
+          <div
+            v-if="effNote('bonuses.senses.touch')"
+            class="text-xs text-blue-700 mt-0.5"
+            title="This value is being changed by an active effect"
+          >{{ effNote('bonuses.senses.touch') }}</div>
           </div>
         </div>
       </fieldset>
@@ -383,6 +428,18 @@ const system = inject<BaseData.ActorUniversal>("reactiveSystem")!;
 const actor = inject<SystemActor>("actor")!;
 const sheet = inject<DwBaseSheet>("sheet")!;
 void sheet;
+
+// The inputs here edit STORED (base) values. Active Effects only change the
+// prepared data, so show the effective value underneath when it differs.
+const effective = inject<{ system: any }>("effectiveSystem")!;
+function effNote(path: string): string {
+  const stored = foundry.utils.getProperty(system, path);
+  const current = foundry.utils.getProperty(effective.system, path);
+  if (typeof stored !== "number" || typeof current !== "number") return "";
+  if (stored === current) return "";
+  const shown = Number.isInteger(current) ? current : Math.round(current * 100) / 100;
+  return `Effective: ${shown}`;
+}
 
 // Character types (pc, npc, ally, boss) have skills; enemies don't
 const hasSkills = computed(

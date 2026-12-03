@@ -241,6 +241,7 @@
 </template>
 
 <script setup lang="ts">
+import { confirmDelete } from "~/module/utils/confirm-delete";
 import { inject, computed, watch } from "vue";
 import type { DwBaseSheet } from "../DwBaseSheet";
 import { SystemActor } from "~/module/documents";
@@ -345,11 +346,11 @@ function addArmor() {
 }
 
 async function removeArmor(idx: number) {
-  const confirmed = await foundry.applications.api.DialogV2.confirm({
-    content: `<p>Are you sure you want to remove <strong>${system.armors[idx].name || "this armor"}</strong>?</p>`,
-    modal: true,
-    rejectClose: false
-  });
+  const confirmed = await confirmDelete(
+    system.armors[idx].name || "this armor",
+    undefined,
+    "Remove"
+  );
 
   if (confirmed) {
     system.armors.splice(idx, 1);
