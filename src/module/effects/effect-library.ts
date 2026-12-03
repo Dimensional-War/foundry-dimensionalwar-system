@@ -13,8 +13,14 @@
 import { ref } from "vue";
 import {
   DEFAULT_EFFECT_ICON,
+  DURATION_MODES,
+  EXPIRY_OPTIONS,
+  NUMBER_OPS,
+  PERCENT_CHANGE_TYPE,
+  buildEffectTargetGroups,
   draftToEffectData,
   emptyDraft,
+  indexTargets,
   type EffectDraft
 } from "./effect-config";
 
@@ -172,6 +178,181 @@ export async function duplicateLibraryEffect(id: string): Promise<void> {
   let name = `${source.name}-copy`;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${source.name}-copy${n}`;
   await saveLibraryEffect({ ...source, name });
+}
+
+// ─── JSON import / export ───────────────────────────────────────────────────
+
+export const EXPORT_TYPE = "dimensionalwar.effectLibrary";
+export const EXPORT_VERSION = 1;
+
+/** What an exported effect looks like (no id — ids are local to a world). */
+export type ExportedEffect = Omit<LibraryEffect, "id" | "disabled">;
+
+/** Serialise some (or all) library effects to a JSON string. */
+export function exportLibraryJson(ids?: string[]): string {
+  const wanted = ids ? new Set(ids) : null;
+  const effects: ExportedEffect[] = getLibrary()
+    .filter(e => !wanted || wanted.has(e.id))
+    .map(({ id: _id, disabled: _disabled, ...rest }) => rest);
+  return JSON.stringify({ type: EXPORT_TYPE, version: EXPORT_VERSION, effects }, null, 2);
+}
+
+/** Offer the library (or a subset) to the browser as a .json download. */
+export function downloadLibraryJson(ids?: string[]): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  foundry.utils.saveDataToFile(
+    exportLibraryJson(ids),
+    "application/json",
+    `dw-effect-library-${stamp}.json`
+  );
+}
+
+export interface ParsedImport {
+  effects: LibraryEffect[];
+  /** Problems that skipped an entry entirely. */
+  errors: string[];
+  /** Things that were fixed up or look suspicious but were still imported. */
+  warnings: string[];
+}
+
+/**
+ * Parse and validate import text. Accepts the export envelope, a bare array of
+ * effects, or a single effect object. Never throws; problems are reported.
+ */
+export function parseLibraryImport(text: string): ParsedImport {
+  const out: ParsedImport = { effects: [], errors: [], warnings: [] };
+
+  let data: any;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    out.errors.push(`Not valid JSON (${err instanceof Error ? err.message : err}).`);
+    return out;
+  }
+
+  const rawList: any[] = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.effects)
+      ? data.effects
+      : data && typeof data === "object" && typeof data.name === "string"
+        ? [data]
+        : [];
+  if (!rawList.length) {
+    out.errors.push("No effects found in this file.");
+    return out;
+  }
+  if (data?.type && data.type !== EXPORT_TYPE) {
+    out.warnings.push(`File type is "${data.type}", expected "${EXPORT_TYPE}". Importing anyway.`);
+  }
+
+  const targets = indexTargets(buildEffectTargetGroups());
+  const validOps = new Set<string>(NUMBER_OPS.map(o => o.value));
+
+  rawList.forEach((raw, index) => {
+    const label = typeof raw?.name === "string" && raw.name ? `"${raw.name}"` : `#${index + 1}`;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      out.errors.push(`Entry ${label} is not an object.`);
+      return;
+    }
+    const warn = (msg: string) => out.warnings.push(`${label}: ${msg}`);
+
+    const name = toEffectName(typeof raw.name === "string" ? raw.name : "");
+    if (name !== raw.name) warn(`name changed to "${name}" (one word: letters, numbers, - or _).`);
+
+    let durationMode = raw.durationMode ?? "permanent";
+    if (!DURATION_MODES.some(m => m.value === durationMode)) {
+      warn(`unknown duration "${durationMode}", using permanent.`);
+      durationMode = "permanent";
+    }
+    let expiry = raw.expiry;
+    if (expiry !== undefined && !EXPIRY_OPTIONS.some(e => e.value === expiry)) {
+      warn(`unknown expiry "${expiry}", using turnStart.`);
+      expiry = undefined;
+    }
+
+    const changes: any[] = [];
+    for (const c of Array.isArray(raw.changes) ? raw.changes : []) {
+      if (!c || typeof c.key !== "string" || !c.key) {
+        warn("a change without a path was dropped.");
+        continue;
+      }
+      const target = targets.get(c.key);
+      if (!target) warn(`path "${c.key}" is not a known target (kept, but may do nothing).`);
+
+      let type = typeof c.type === "string" ? c.type : "add";
+      let value = c.value;
+      // Accept the stored form of percent changes (signed) as well as the editor form.
+      if (type === PERCENT_CHANGE_TYPE) {
+        const n = Number(value) || 0;
+        type = n >= 0 ? "percentUp" : "percentDown";
+        value = Math.abs(n);
+      }
+      if (target?.kind === "boolean") {
+        if (type !== "override") warn(`"${c.key}" is on/off; type "${type}" changed to "override".`);
+        type = "override";
+        value = value === true || value === "true" || value === 1;
+      } else {
+        if (!validOps.has(type)) {
+          warn(`unknown change type "${type}" on "${c.key}", using add.`);
+          type = "add";
+        }
+        if (!Number.isFinite(Number(value))) {
+          warn(`value "${value}" on "${c.key}" is not a number, using 0.`);
+        }
+      }
+      changes.push({ key: c.key, type, value });
+    }
+
+    out.effects.push(normalize({ ...raw, name, durationMode, expiry, changes, id: undefined }));
+  });
+
+  return out;
+}
+
+export type ImportConflictMode = "rename" | "overwrite" | "skip";
+
+export interface ImportResult {
+  added: number;
+  overwritten: number;
+  renamed: number;
+  skipped: number;
+}
+
+/** Merge parsed effects into the library with a single write. */
+export async function importLibraryEffects(
+  incoming: LibraryEffect[],
+  mode: ImportConflictMode
+): Promise<ImportResult> {
+  const result: ImportResult = { added: 0, overwritten: 0, renamed: 0, skipped: 0 };
+  if (!game.user?.isGM) {
+    ui.notifications?.warn("Only the GM can edit the Effect Library.");
+    return result;
+  }
+
+  const list = getLibrary();
+  const byName = () => new Map(list.map((e, i) => [e.name.toLowerCase(), i]));
+
+  for (const entry of incoming) {
+    const existingAt = byName().get(entry.name.toLowerCase());
+    if (existingAt === undefined) {
+      list.push({ ...entry, id: newId() });
+      result.added++;
+    } else if (mode === "skip") {
+      result.skipped++;
+    } else if (mode === "overwrite") {
+      list[existingAt] = { ...entry, id: list[existingAt].id };
+      result.overwritten++;
+    } else {
+      const taken = new Set(list.map(e => e.name.toLowerCase()));
+      let name = `${entry.name}-2`;
+      for (let n = 3; taken.has(name.toLowerCase()); n++) name = `${entry.name}-${n}`;
+      list.push({ ...entry, name, id: newId() });
+      result.renamed++;
+    }
+  }
+
+  await writeLibrary(list);
+  return result;
 }
 
 // ─── Permissions ────────────────────────────────────────────────────────────

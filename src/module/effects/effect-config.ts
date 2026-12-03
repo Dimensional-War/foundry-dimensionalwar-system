@@ -206,6 +206,81 @@ export function buildEffectTargetGroups(): EffectTargetGroup[] {
   return groups;
 }
 
+/** Example import/export file, shown in the paths reference. */
+export const FORMAT_EXAMPLE = JSON.stringify(
+  {
+    type: "dimensionalwar.effectLibrary",
+    version: 1,
+    effects: [
+      {
+        name: "Haste",
+        img: "icons/svg/aura.svg",
+        description: "Faster and more agile.",
+        group: "Buffs",
+        removeOnKo: true,
+        showOnToken: true,
+        durationMode: "rounds",
+        durationValue: 3,
+        expiry: "turnStart",
+        changes: [
+          { key: "system.speeds.walking", type: "add", value: 5 },
+          { key: "system.statistics.dexterity.value", type: "percentUp", value: 20 },
+          { key: "system.movementFlags.hasParkour", type: "override", value: true }
+        ]
+      }
+    ]
+  },
+  null,
+  2
+);
+
+/** The full paths reference as a Markdown document. */
+export function buildPathsReferenceMarkdown(): string {
+  const esc = (s: string) => s.replace(/\|/g, "\\|");
+  const lines: string[] = [
+    "# Dimensional War — Effect Paths Reference",
+    "",
+    "Every path an Effect Library effect can change. Use these as the `key` of a change in import JSON.",
+    "",
+    "## Change types",
+    "",
+    "| Type | Label | Description |",
+    "| --- | --- | --- |",
+    ...NUMBER_OPS.map(o => `| \`${o.value}\` | ${esc(o.label)} | ${esc(o.hint)} |`),
+    "| `override` | Set to | Always used for on/off abilities, with value `true` or `false`. |",
+    "",
+    "## Durations",
+    "",
+    `- \`durationMode\`: ${DURATION_MODES.map(m => `\`${m.value}\``).join(", ")}`,
+    `- \`expiry\` (rounds/turns only): ${EXPIRY_OPTIONS.map(e => `\`${e.value}\``).join(", ")}`,
+    "- Effect names must be one word: letters, numbers, `-` or `_`.",
+    "",
+    "## Paths",
+    ""
+  ];
+  for (const g of buildEffectTargetGroups()) {
+    lines.push(`### ${g.label}`, "", "| Name | Path | Kind | Phase |", "| --- | --- | --- | --- |");
+    for (const t of g.targets) {
+      lines.push(
+        `| ${esc(t.label)} | \`${t.key}\` | ${t.kind === "boolean" ? "on/off" : "number"} | ${
+          t.phase === "final" ? "calculated" : "initial"
+        } |`
+      );
+    }
+    lines.push("");
+  }
+  lines.push("## JSON format", "", "```json", FORMAT_EXAMPLE, "```", "");
+  return lines.join("\n");
+}
+
+export function downloadPathsReferenceMarkdown(): void {
+  foundry.utils.saveDataToFile(
+    buildPathsReferenceMarkdown(),
+    "text/markdown",
+    "dw-effect-paths-reference.md"
+  );
+}
+
 let phaseByKey: Map<string, "initial" | "final"> | null = null;
 
 /** Which application phase a target key needs (unknown keys use "initial"). */
